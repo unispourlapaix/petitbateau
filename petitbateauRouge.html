@@ -172,6 +172,22 @@
             -webkit-tap-highlight-color: transparent;
         }
         #hud-title { z-index: 220; pointer-events: auto; }
+        #intro-skip {
+            color: #ff0000;
+            background: transparent;
+            border: 0;
+            font: bold 32px "Orbitron", "Exo 2", "Rajdhani", monospace;
+            text-shadow: 1px 1px 2px #000;
+            animation: intro-skip-pulse 3.5s ease-in-out infinite;
+        }
+        #intro-skip:hover { color: #ff6666; }
+        #intro-skip:active { background: transparent; }
+        @keyframes intro-skip-pulse {
+            0%, 100% { transform: scale(.85); opacity: .4; }
+            50% { transform: scale(1.15); opacity: .8; }
+        }
+        @media (prefers-reduced-motion: reduce) { #intro-skip { animation: none; } }
+        #intro-skip[hidden] { display: none; }
         .hud-control:focus-visible { outline: 2px solid #f5cd70; outline-offset: -2px; }
         .hud-control:active { background: rgba(255, 255, 255, .18); }
 
@@ -1738,6 +1754,7 @@ if (!MODE_DEV) {
     
     <div class="game-container">
         <canvas id="gameCanvas" width="449" height="799" style="width: 449px; height: 799px;"></canvas>
+        <button type="button" id="intro-skip" class="hud-control" hidden></button>
         <button type="button" id="hud-title" class="hud-control" aria-label="Petit Bateau Rouge" aria-expanded="false" hidden></button>
         <button type="button" id="hud-speaker" class="hud-control" aria-label="Son" aria-pressed="false" title="Son" hidden></button>
 
@@ -3962,7 +3979,7 @@ if (!MODE_DEV) {
 
         let pleinEcranEnCours = false;
         async function demanderPleinEcranAutomatique(event) {
-            if (event?.target?.closest?.('.navigation-exit-fullscreen')) return;
+            if (!isMobile || event?.target?.closest?.('.navigation-exit-fullscreen')) return;
             const doc = document;
             if (window.pleinEcranAutoDesactive || pleinEcranEnCours || doc.fullscreenElement || doc.webkitFullscreenElement) return;
             const element = doc.documentElement;
@@ -4580,7 +4597,7 @@ if (!MODE_DEV) {
                     ctx.textBaseline = 'middle';
                     
                     // Centrage parfait dans le cercle
-                    ctx.fillText(`${flag}`, centerX, centerY);
+                    NavigationMenu.flag(ctx, btn.code, centerX, centerY, 28);
                     
                     // Nom de la langue sous le cercle (externe)
                     ctx.font = 'bold 11px Georgia, "Times New Roman", serif'; // Plus grand
@@ -5473,7 +5490,9 @@ if (!MODE_DEV) {
                     window.logP16Done = false; // Reset log
                 }
 
-                afficherMessageNarratifSimple(texte, duree);
+                // Le premier récit appartient uniquement au storyboard de départ.
+                if (this.currentPhase === 1 && storyboardInitialTermine) return;
+                afficherMessageNarratifSimple(texte, duree, this.currentPhase === 1 ? 'intro' : null);
 
                 // Appeler onComplete après la durée du message si fourni
                 if (onComplete) {
@@ -5519,6 +5538,7 @@ if (!MODE_DEV) {
 
             // Configurer le mode de jeu selon la phase
             configureGameMode(mode) {
+                reinitialiserEffetsNiveau();
                 // Ne pas reconfigurer si on est déjà dans le bon mode
                 // SAUF pour les phases 17-22 (mode MUR) qui doivent recréer le mur à chaque fois
                 const phaseNecessiteReconfiguration = this.currentPhase >= 17 && this.currentPhase <= 22 && mode === 'mur';
@@ -5829,6 +5849,10 @@ if (!MODE_DEV) {
                 briques = [];
                 coeursBateau = [];
                 starsProjectiles = [];
+                projectiles = [];
+                balle.visible = false;
+                balle.dx = balle.dy = 0;
+                window.bonusFun = null;
                 modeTirMur = 'projectile'; // Réinitialiser le mode de tir
                 window.selecteurTirMur = null; // Nettoyer la zone cliquable
 
@@ -9738,6 +9762,12 @@ if (!MODE_DEV) {
             
             // Supprimer une brique de la grille
             supprimerBrique(brique) {
+                tenterMissileMur(brique);
+                // L'identité de l'étape reste valable quelle que soit la langue.
+                if (typeof JOUR !== 'undefined' && JOUR[16] && brique.etape === JOUR[16]) {
+                    lanterne.active = true; window.auraVeritePhase = narrationManager.currentPhase;
+                    lanterne.intensite = 1;
+                }
                 for (const [cle, cellule] of this.grille) {
                     cellule.delete(brique);
                     if (cellule.size === 0) {
@@ -9993,6 +10023,7 @@ if (!MODE_DEV) {
         let storyboardInitialTermine = false;
         let storyboardInitialEnCours = false;
         function initJeu() {
+            reinitialiserEffetsNiveau();
             if (!demarrageJeuAutorise) return;
             // Recalculer les constantes
             C.W = size.width; C.H = size.height;
@@ -10305,15 +10336,7 @@ if (!MODE_DEV) {
                             } else {
 
                             // Utiliser notre système simple unifié
-                            afficherMessageNarratifSimple(getTranslatedText('narrative.phase1.intro_full', "On m'a dit qu'ils étaient tous\ndes monstres...\nOn m'a dit tant de mal,\ntant de malheurs\nsur eux...\nMais moi,\nj'ai préféré aller voir\nde mes propres yeux..."), 12000);
-
-                            // Activer le bouton passer pendant l'intro
-                            boutonPasser.actif = true;
-
-                            // Désactiver le bouton après l'intro
-                            setTimeout(() => {
-                                boutonPasser.actif = false;
-                            }, 12000);
+                            afficherMessageNarratifSimple(getTranslatedText('narrative.phase1.intro_full', "On m'a dit qu'ils étaient tous\ndes monstres...\nOn m'a dit tant de mal,\ntant de malheurs\nsur eux...\nMais moi,\nj'ai préféré aller voir\nde mes propres yeux..."), 12000, 'intro');
                             }
                         })(); // Fin fonction async
                     }
@@ -10480,6 +10503,7 @@ if (!MODE_DEV) {
 
         // Tirer un projectile étoile dans le mode stars
         function tirerStarsProjectile(mouseX, mouseY) {
+            if (window.pauseFinNiveau) return;
             if (starsProjectiles.length >= 40) return;
             const bonusActif = window.modeTirStars?.actif && Date.now() < window.modeTirStars.fin;
             if (phaseJeu !== 'stars' && !(['lanterne', 'mur'].includes(phaseJeu) && bonusActif)) return;
@@ -10494,7 +10518,7 @@ if (!MODE_DEV) {
 
             if(distance === 0) return;
 
-            const vitesse = 1.2;
+            const vitesse = bonusActif ? 5 : 1.2;
             const velX = (dx / distance) * vitesse;
             const velY = (dy / distance) * vitesse;
 
@@ -10629,6 +10653,7 @@ if (!MODE_DEV) {
 
         // Mettre à jour les projectiles stars
         function mettreAJourStarsProjectiles() {
+            if (window.pauseFinNiveau) return;
             if (window.modeTirStars?.actif && Date.now() >= window.modeTirStars.fin) {
                 window.modeTirStars.actif = false;
                 raquette.poxerstart = false;
@@ -10808,6 +10833,31 @@ if (!MODE_DEV) {
             if (animationBateau.active || !balle.visible || (phaseJeu !== 'lanterne' && phaseJeu !== 'mur')) return;
 
             if (window.PixelSprites) {
+                const bonus = obtenirBonusFun();
+                if (lanterne.active) {
+                    ctx.save();
+                    ctx.globalAlpha = .28;
+                    ctx.fillStyle = '#ffe078';
+                    ctx.fillRect(Math.round(balle.x - C.BS * 1.5), Math.round(balle.y - C.BS), C.BS * 3, C.BS * 2);
+                    ctx.fillRect(Math.round(balle.x - C.BS), Math.round(balle.y - C.BS * 1.5), C.BS * 2, C.BS * 3);
+                    ctx.restore();
+                }
+                for (const extra of bonus.balles) {
+                    if (extra.visible) PixelSprites.draw(ctx, 'lantern', extra.x, extra.y, C.BS * 2, '#73ddd5');
+                }
+                if (bonus.perceFin > Date.now()) PixelSprites.draw(ctx, 'bolt', balle.x, balle.y, C.BS * 3, '#ee9254');
+                const actifs = [];
+                if (window.modeTirStars?.actif && window.modeTirStars.fin > Date.now()) actifs.push('★ ' + Math.ceil((window.modeTirStars.fin - Date.now()) / 1000));
+                if (balle.vitesseActive && balle.vitesseFinTime > Date.now()) actifs.push('» ' + Math.ceil((balle.vitesseFinTime - Date.now()) / 1000));
+                if (bonus.balles.length) actifs.push('●'.repeat(bonus.balles.length + 1));
+                if (bonus.largeFin > Date.now()) actifs.push('✦ ×2 ' + Math.ceil((bonus.largeFin - Date.now()) / 1000));
+                if (bonus.perceFin > Date.now()) actifs.push('⚡ ' + Math.ceil((bonus.perceFin - Date.now()) / 1000));
+                if (actifs.length) {
+                    ctx.save(); ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center';
+                    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#163c65'; ctx.lineWidth = 3;
+                    const texte = actifs.join('   '), y = Math.min(C.H - 16, raquette.y + C.PH + 22);
+                    ctx.strokeText(texte, C.W / 2, y); ctx.fillText(texte, C.W / 2, y); ctx.restore();
+                }
                 if (balle.traineeVerte && balle.vitesseActive) PixelSprites.projectile(ctx, balle, 'lantern', C.BS * 2);
                 else PixelSprites.draw(ctx, 'lantern', balle.x, balle.y, C.BS * 2);
                 return;
@@ -10996,6 +11046,26 @@ if (!MODE_DEV) {
         function dessinerBateau() {
             ctx.save();
 
+            if (window.PixelArt) {
+                const maintenant = Date.now();
+                const effetsBateau = {
+                    verite: lanterne.active,
+                    auraVerite: lanterne.active && window.auraVeritePhase === narrationManager.currentPhase,
+                    etoiles: raquette.poxerstart && maintenant < raquette.poxerstartFin,
+                    turbo: balle.vitesseActive && maintenant < balle.vitesseFinTime,
+                    large: window.bonusFun?.largeFin > maintenant,
+                    perce: window.bonusFun?.perceFin > maintenant,
+                    balles: window.bonusFun?.balles.length || 0,
+                    collecte: window.bonusCollecteBateau?.fin > maintenant,
+                    couleur: window.bonusCollecteBateau?.couleur || '#ffe078'
+                };
+                PixelArt.boatAura(ctx, raquette, C, effetsBateau, maintenant);
+                PixelArt.boat(ctx, raquette, C, modeSecret, maintenant);
+                PixelArt.boatEffects(ctx, raquette, C, effetsBateau, maintenant);
+                ctx.restore();
+                return;
+            }
+
             // EFFET POXERSTART (aura rose pulsante)
             if(raquette.poxerstart && Date.now() < raquette.poxerstartFin) {
                 const tempsRestant = (raquette.poxerstartFin - Date.now()) / 7000; // 0 à 1
@@ -11032,12 +11102,6 @@ if (!MODE_DEV) {
             } else if(raquette.poxerstart) {
                 // Nettoyer l'effet quand fini
                 raquette.poxerstart = false;
-            }
-
-            if (window.PixelArt) {
-                PixelArt.boat(ctx, raquette, C, modeSecret);
-                ctx.restore();
-                return;
             }
 
             // Ombre du bateau
@@ -11599,18 +11663,6 @@ if (!MODE_DEV) {
             delaiMaximum: 20000  // 20 secondes maximum entre les éclairs
         };
 
-        // Bouton simple "Passer" avec juste texte et ombre
-        let boutonPasser = {
-            actif: false,
-            x: 0,
-            y: 0,
-            largeur: 150, // Ajusté pour le texte encore plus gros
-            hauteur: 50,  // Ajusté pour le texte encore plus gros
-            getTexte: () => getTranslatedText('ui.skip_button', 'Passer'),
-            hover: false,
-            pulse: 0 // Animation de pulsation
-        };
-
         // Bouton simple "Continuer" pour phase 16
         let boutonContinuer = {
             actif: false,
@@ -11741,8 +11793,9 @@ if (!MODE_DEV) {
             AudioSystem.playClick();
         }
 
-        function afficherMessageNarratifSimple(texte, duree = 12000) {
+        function afficherMessageNarratifSimple(texte, duree = 12000, placement = null) {
             messageNarratifActif = {
+                placement,
                 texte: texte,
                 temps: Date.now() + duree,
                 tempsDebut: Date.now(),
@@ -11881,7 +11934,23 @@ if (!MODE_DEV) {
         }
 
         // Fonction pour dessiner le message narratif discret (en bas, sans fond)
+        function dispositionRecit(placement, nombreLignes, phase, mode) {
+            const haut = PixelHUD.layout(C).total + 24;
+            const mat = PixelArt.boatBounds(raquette, C).top;
+            const special = phase === 16 || mode === 'final' || mode === 'feux_artifice';
+            const bas = phase === 16 ? C.H * .73 : special ? C.H - 36 : Math.max(haut + 60, mat - 16);
+            const ligne = Math.min(26, (bas - haut) / Math.max(1, nombreLignes));
+            const hauteur = nombreLignes * ligne;
+            const centre = phase === 16 ? C.H * .45 : C.H * (placement === 'intro' ? .4 : .5);
+            const y = placement === 'intro' || special
+                ? Math.max(haut, Math.min(bas - hauteur, centre - hauteur / 2))
+                : bas - hauteur;
+            return {y, ligne, fin: y + hauteur};
+        }
+
         function dessinerMessageNarratifSimple() {
+            const passer = document.getElementById('intro-skip');
+            passer.hidden = true;
             if (!messageNarratifActif) return;
 
             const maintenant = Date.now();
@@ -11909,9 +11978,11 @@ if (!MODE_DEV) {
             // Position selon la phase
             let posY = C.H * 0.70; // 70% de la hauteur par défaut - près du bateau
 
-            // Intro : Texte au centre pendant l'animation du bateau
-            if(narrationManager && narrationManager.currentPhase === 1) {
-                posY = C.H * 0.52; // Intro recentrée sous le bandeau.
+            // Distinguer l’introduction du récit qui la suit.
+            if (messageNarratifActif.placement === 'intro') {
+                posY = C.H * 0.40;
+            } else if (narrationManager && narrationManager.currentPhase <= 2) {
+                posY = C.H * 0.52;
             }
 
             // Phase 16 : Texte au milieu
@@ -11959,7 +12030,7 @@ if (!MODE_DEV) {
             if(phaseJeu === 'feux_artifice' || phaseJeu === 'final') {
                 ctx.font = 'bold 20px Arial'; // Texte simple pour phase finale
             } else if(narrationManager && narrationManager.currentPhase === 16) {
-                ctx.font = 'bold 24px Arial'; // Texte PLUS GROS pour phase 16
+                ctx.font = 'bold 18px Arial'; // Récit de transition plus compact
             } else {
                 ctx.font = 'bold 20px Arial'; // Texte normal
             }
@@ -12019,13 +12090,27 @@ if (!MODE_DEV) {
                 }
             });
 
-            // Calculer la position de départ pour centrer verticalement le bloc de texte
-            const hauteurTotale = lignesFinales.length * hauteurLigne;
-            const yDebut = posY - hauteurTotale / 2;
+            const disposition = dispositionRecit(messageNarratifActif.placement,
+                lignesFinales.length, narrationManager?.currentPhase, phaseJeu);
+            const yDebut = disposition.y;
+            if (disposition.ligne < hauteurLigne) {
+                ctx.font = ctx.font.replace(/([\d.]+)px/, (_, taille) =>
+                    (Number(taille) * disposition.ligne / hauteurLigne) + 'px');
+            }
+            if (storyboardInitialEnCours && !storyboardInitialTermine &&
+                messageNarratifActif.placement === 'intro' && !menuEnigmesCanvas.visible) {
+                const sx = canvas.clientWidth / C.W, sy = canvas.clientHeight / C.H;
+                passer.style.left = (canvas.offsetLeft + (C.W / 2 - 75) * sx) + 'px';
+                passer.style.top = (canvas.offsetTop + C.H * .55 * sy) + 'px';
+                passer.style.width = (150 * sx) + 'px';
+                passer.style.height = (50 * sy) + 'px';
+                passer.textContent = getTranslatedText('ui.skip_button', 'Passer');
+                passer.hidden = false;
+            }
 
             // Dessiner toutes les lignes finales
             lignesFinales.forEach((ligne, index) => {
-                const y = yDebut + (index + 1) * hauteurLigne;
+                const y = yDebut + (index + 1) * disposition.ligne;
 
                 // Détecter [Origine : Le voyage d'une vie] et le rendre cliquable
                 if (ligne.includes('[Origine :')) {
@@ -12129,6 +12214,7 @@ if (!MODE_DEV) {
         function dessinerBoutonContinuer() {
             if (!window.boutonContinuer || !window.boutonContinuer.visible) return;
             if (!narrationManager || narrationManager.currentPhase !== 16) return;
+            if (window.boutonSuivantP16?.visible) return;
 
             const btn = window.boutonContinuer;
 
@@ -12136,7 +12222,7 @@ if (!MODE_DEV) {
             btn.width = 200;
             btn.height = 50;
             btn.x = (C.W - btn.width) / 2;
-            btn.y = C.H * 0.60; // 60% de la hauteur (milieu-bas, bien visible)
+            btn.y = C.H * .83 - btn.height / 2; // Zone réservée sous le récit
 
             ctx.save();
 
@@ -12178,54 +12264,6 @@ if (!MODE_DEV) {
         }
 
         // Fonction pour dessiner le bouton "Passer" simple
-        function dessinerBoutonPasser() {
-            if (!boutonPasser.actif) return;
-
-            // Animation de pulsation
-            boutonPasser.pulse += 0.03; // 5x plus lent (0.15 / 5 = 0.03)
-            const scale = 1 + Math.sin(boutonPasser.pulse) * 0.15; // Pulsation entre 0.85 et 1.15
-            const alpha = 0.8 + Math.sin(boutonPasser.pulse) * 0.2; // Alpha entre 0.6 et 1.0
-
-            // Position en bas du texte d'intro
-            boutonPasser.x = C.W/2 - boutonPasser.largeur/2;
-            boutonPasser.y = C.H * 0.55; // Positionné sous le texte d'intro (40% + espace)
-
-            ctx.save();
-
-            // Appliquer la transformation de pulsation
-            const centerX = boutonPasser.x + boutonPasser.largeur/2;
-            const centerY = boutonPasser.y + boutonPasser.hauteur/2;
-            ctx.translate(centerX, centerY);
-            ctx.scale(scale, scale);
-            ctx.translate(-centerX, -centerY);
-
-            // Juste du texte avec ombre - pas de fond ni bordure
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = boutonPasser.hover ? '#ff6666' : '#ff0000';
-            ctx.font = 'bold 32px "Orbitron", "Exo 2", "Rajdhani", monospace'; // Police futuriste encore plus grosse
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-
-            // Ombre fine et moderne
-            ctx.shadowColor = '#000000';
-            ctx.shadowOffsetX = 1;
-            ctx.shadowOffsetY = 1;
-            ctx.shadowBlur = 2;
-
-            ctx.fillText(boutonPasser.getTexte(), centerX, centerY);
-
-            ctx.restore();
-        }
-
-        // Fonction pour vérifier si on clique sur le bouton Passer
-        function verifierClicBoutonPasser(x, y) {
-            if (!boutonPasser.actif) return false;
-
-            return x >= boutonPasser.x && x <= boutonPasser.x + boutonPasser.largeur &&
-                   y >= boutonPasser.y && y <= boutonPasser.y + boutonPasser.hauteur;
-        }
-
-        // Fonction pour dessiner le bouton "Suivant" simple pour phase 16
         function dessinerBoutonSuivantP16() {
             if (!window.boutonSuivantP16 || !window.boutonSuivantP16.visible) {
                 return;
@@ -12263,6 +12301,133 @@ if (!MODE_DEV) {
         }
 
         // Power-Up Bleu Étincelant
+        // État borné : deux balles supplémentaires au maximum, sans timers différés.
+        function jouerSonMissileMur(explosion = false) {
+            AudioSystem.ensureInit();
+            if (AudioSystem.muted || !AudioSystem.ctx) return;
+            const audio = AudioSystem.ctx, debut = audio.currentTime;
+            const duree = explosion ? .65 : .75;
+            // Bruit mis en cache : souffle descendant puis grondement grave.
+            if (!window.bruitMissileMur || window.bruitMissileMur.sampleRate !== audio.sampleRate) {
+                const bruit = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+                const donnees = bruit.getChannelData(0);
+                for (let i = 0; i < donnees.length; i++) donnees[i] = Math.random() * 2 - 1;
+                window.bruitMissileMur = bruit;
+            }
+            const source = audio.createBufferSource(), filtre = audio.createBiquadFilter(), gain = audio.createGain();
+            source.buffer = window.bruitMissileMur;
+            filtre.type = explosion ? 'lowpass' : 'bandpass';
+            filtre.frequency.setValueAtTime(explosion ? 750 : 2200, debut);
+            filtre.frequency.exponentialRampToValueAtTime(explosion ? 65 : 280, debut + duree);
+            gain.gain.setValueAtTime(.001, debut);
+            gain.gain.exponentialRampToValueAtTime(Math.max(.001, (AudioSystem.masterVolume || 0) * (explosion ? .32 : .12)), debut + .035);
+            gain.gain.exponentialRampToValueAtTime(.001, debut + duree);
+            source.connect(filtre); filtre.connect(gain); gain.connect(audio.destination);
+            source.onended = () => { source.disconnect(); filtre.disconnect(); gain.disconnect(); };
+            source.start(debut); source.stop(debut + duree);
+        }
+
+        function tenterMissileMur(brique) {
+            if (phaseJeu !== 'mur' || modeSecret || (secretModeModule && secretModeModule.isActive)) return;
+            const bonus = obtenirBonusFun();
+            if (bonus.missiles.length >= 3 || Date.now() - bonus.dernierMissile < 650 || Math.random() >= .22) return;
+            bonus.dernierMissile = Date.now();
+            bonus.missiles.push({ x: brique.x + brique.w / 2, y: brique.y + brique.h / 2, vitesse: 1.5 });
+            jouerSonMissileMur();
+        }
+
+        function mettreAJourMissilesMur() {
+            const bonus = obtenirBonusFun();
+            if (phaseJeu !== 'mur' || modeSecret || (secretModeModule && secretModeModule.isActive)) {
+                bonus.missiles.length = 0;
+                return;
+            }
+            const impact = Math.min(C.H - 12, raquette.y + C.PH * 1.3);
+            for (let i = bonus.missiles.length - 1; i >= 0; i--) {
+                const missile = bonus.missiles[i];
+                missile.vitesse = Math.min(7, missile.vitesse + .07);
+                missile.y += missile.vitesse;
+                if (missile.y >= impact) {
+                    bonus.missiles.splice(i, 1);
+                    ajouterParticules(missile.x, impact, '#ffab53', 8);
+                    ajouterParticules(missile.x, impact, '#d8f4ff', 4);
+                    jouerSonMissileMur(true);
+                }
+            }
+        }
+
+        function dessinerMissilesMur() {
+            if (phaseJeu !== 'mur' || !window.bonusFun) return;
+            ctx.save();
+            for (const missile of window.bonusFun.missiles) {
+                const x = Math.round(missile.x), y = Math.round(missile.y);
+                ctx.fillStyle = '#a5b5c5'; ctx.fillRect(x - 2, y - 21, 4, 6);
+                ctx.fillStyle = '#ffdd75'; ctx.fillRect(x - 2, y - 14, 4, 7);
+                ctx.fillStyle = '#f27847'; ctx.fillRect(x - 4, y - 9, 8, 5);
+                ctx.fillStyle = '#183856'; ctx.fillRect(x - 5, y - 5, 10, 16);
+                ctx.fillStyle = '#dbe7ed'; ctx.fillRect(x - 3, y - 5, 6, 11);
+                ctx.fillStyle = '#dd5e59'; ctx.fillRect(x - 3, y + 6, 6, 4); ctx.fillRect(x - 1, y + 10, 2, 3);
+            }
+            ctx.restore();
+        }
+
+        function reinitialiserEffetsNiveau() {
+            window.pauseFinNiveau = false;
+            window.bonusFun = null;
+            window.bonusCollecteBateau = null;
+            window.etoilesCoeur = null;
+            window.coeurCentralDessine = 0;
+            window.auraVeritePhase = null;
+            window.modeTirStars = { actif: false, fin: 0 };
+            raquette.poxerstart = false;
+            raquette.poxerstartFin = 0;
+            balle.multiplicateurVitesse = 1;
+            balle.vitesseActive = false;
+            balle.vitesseFinTime = 0;
+            balle.traineeVerte = false;
+        }
+
+        function obtenirBonusFun() {
+            if (!window.bonusFun) window.bonusFun = { balles: [], missiles: [], dernierMissile: -Infinity, largeFin: 0, perceFin: 0, phase: phaseJeu };
+            return window.bonusFun;
+        }
+
+        function actualiserBonusFun() {
+            const bonus = obtenirBonusFun();
+            const maintenant = Date.now();
+            if (bonus.phase !== phaseJeu || (phaseJeu !== 'lanterne' && phaseJeu !== 'mur')) {
+                bonus.balles.length = 0;
+                bonus.missiles.length = 0;
+                bonus.largeFin = bonus.perceFin = 0;
+                bonus.phase = phaseJeu;
+            }
+            const largeur = Math.min(C.W, Math.max(C.W * .3, 100));
+            C.PW = largeur;
+            raquette.x = Math.max(0, Math.min(C.W - largeur, raquette.x));
+            return bonus;
+        }
+
+        function activerBonusFun(type) {
+            const bonus = obtenirBonusFun();
+            const maintenant = Date.now();
+            if (type === 'multiballe') {
+                const vitesse = Math.max(C.SP || 2, Math.hypot(balle.dx || 0, balle.dy || 0));
+                for (const angle of [-.65, .65]) {
+                    if (bonus.balles.length >= 2) break;
+                    bonus.balles.push({ ...balle, x: balle.x, y: balle.y, visible: true,
+                        enAttente: false, dx: Math.sin(angle) * vitesse, dy: -Math.cos(angle) * vitesse });
+                }
+            } else if (type === 'bateau_large') {
+                bonus.largeFin = maintenant + 15000;
+                actualiserBonusFun();
+            } else if (type === 'balle_percante') {
+                bonus.perceFin = maintenant + 10000;
+            }
+            AudioSystem.playCollect();
+            ajouterParticules(balle.x, balle.y, '#73ddd5', 6);
+            afficherMessagePowerupSimple(type === 'multiballe' ? '● ● ●' : type === 'bateau_large' ? '✦ ×2 15s' : '⚡ 10s');
+        }
+
         function creerPowerUp(x, y, typeSpecifique = null) {
             // Si un type spécifique est fourni, l'utiliser, sinon choisir aléatoirement
             let typeFinal;
@@ -12275,7 +12440,9 @@ if (!MODE_DEV) {
                 }
             } else {
                 // allume_lanterne n'apparaît pas aléatoirement - seulement via creerPowerUpLanterne()
-                const types = ['etoile_montante', 'poxerstart', 'vitesse', 'bonus_points'];
+                const types = balle.visible !== false
+                    ? ['multiballe', 'bateau_large', 'balle_percante', 'poxerstart', 'etoile_montante', 'bonus_points']
+                    : ['poxerstart', 'etoile_montante', 'bonus_points'];
                 typeFinal = types[Math.floor(Math.random() * types.length)];
             }
 
@@ -12296,6 +12463,7 @@ if (!MODE_DEV) {
                 'explosion_ligne',    // 💥 Demi-ligne horizontale
                 'boule_feu',          // 🔥 4 briques en petit cercle
                 'eclair_vertical',    // ⚡ Demi-colonne verticale
+                'onde_choc',
                 'laser_croix'         // ✖️ Demi-croix (demi-ligne + demi-colonne)
             ];
             
@@ -12316,97 +12484,42 @@ if (!MODE_DEV) {
 
         // Activer les effets des power-ups destructeurs
         function activerPowerUpDestructeur(type, power) {
-            const centerX = power.x + power.w/2;
-            const centerY = power.y + power.h/2;
-            
-            console.log(`💥 Activation power-up destructeur: ${type}`);
-            
-            switch(type) {
-                case 'explosion_ligne':
-                    // 💥 Détruit les briques sur une demi-ligne horizontale
-                    briques.forEach(brique => {
-                        if (brique.visible && Math.abs(brique.y + brique.h/2 - centerY) < 20) {
-                            brique.visible = false;
-                            brises++;
-                            score += 50;
-                            ajouterParticules(brique.x + brique.w/2, brique.y + brique.h/2, '#FF4500', 3);
-                            grilleCollision.supprimerBrique(brique);
-                        }
-                    });
-                    AudioSystem.playBrickBreakCrack();
-                    afficherMessagePowerupSimple('💥 BOUM !');
-                    break;
-                    
-                case 'boule_feu':
-                    // 🔥 Détruit environ 4 briques dans un petit rayon (60px)
-                    briques.forEach(brique => {
-                        if (brique.visible) {
-                            const dx = (brique.x + brique.w/2) - centerX;
-                            const dy = (brique.y + brique.h/2) - centerY;
-                            const distance = Math.sqrt(dx*dx + dy*dy);
-                            
-                            if (distance < 60) {
-                                brique.visible = false;
-                                brises++;
-                                score += 50;
-                                ajouterParticules(brique.x + brique.w/2, brique.y + brique.h/2, '#FF0000', 3);
-                                grilleCollision.supprimerBrique(brique);
-                            }
-                        }
-                    });
-                    AudioSystem.playBrickBreakGlass();
-                    afficherMessagePowerupSimple('🔥 WOOOSH !');
-                    break;
-                    
-                case 'eclair_vertical':
-                    // ⚡ Détruit les briques sur une demi-colonne verticale
-                    briques.forEach(brique => {
-                        if (brique.visible && Math.abs(brique.x + brique.w/2 - centerX) < 20) {
-                            brique.visible = false;
-                            brises++;
-                            score += 50;
-                            ajouterParticules(brique.x + brique.w/2, brique.y + brique.h/2, '#FFFF00', 3);
-                            grilleCollision.supprimerBrique(brique);
-                        }
-                    });
-                    AudioSystem.playBrickBreakToc();
-                    afficherMessagePowerupSimple('⚡ BZZZZT !');
-                    break;
-                    
-                case 'laser_croix':
-                    // ✖️ Détruit les briques en demi-croix (demi-ligne + demi-colonne)
-                    briques.forEach(brique => {
-                        if (brique.visible) {
-                            const ligneMatch = Math.abs(brique.y + brique.h/2 - centerY) < 20;
-                            const colonneMatch = Math.abs(brique.x + brique.w/2 - centerX) < 20;
-                            
-                            if (ligneMatch || colonneMatch) {
-                                brique.visible = false;
-                                brises++;
-                                score += 50;
-                                ajouterParticules(brique.x + brique.w/2, brique.y + brique.h/2, '#FF00FF', 3);
-                                grilleCollision.supprimerBrique(brique);
-                            }
-                        }
-                    });
-                    AudioSystem.playBrickBreakGlass();
-                    afficherMessagePowerupSimple('✖️ BAMBAM !');
-                    break;
+            if (modeSecret || (secretModeModule && secretModeModule.isActive)) return;
+            const couleurs = { explosion_ligne: '#ff9053', boule_feu: '#ed6853', eclair_vertical: '#ffe078', laser_croix: '#c38aef', onde_choc: '#73ddd5' };
+            const couleur = couleurs[type];
+            if (!couleur) return;
+            const origineX = power.x + power.w / 2, origineY = power.y + power.h / 2;
+            // Cibler une vraie brique : un bonus ramassé loin du mur reste utile.
+            let cible = null, distanceMin = Infinity;
+            for (const b of briques) {
+                if (!b.visible) continue;
+                const distance = (b.x + b.w/2 - origineX) ** 2 + (b.y + b.h/2 - origineY) ** 2;
+                if (distance < distanceMin) { cible = b; distanceMin = distance; }
             }
-            
-            // Effets visuels communs
-            ajouterParticules(centerX, centerY, '#FFD700', 20);
-            
-            // Vérifier si le niveau est terminé après destruction
-            const briquesRestantes = briques.filter(b => b.visible).length;
-            const coeursRestants = petitsCoeurs.filter(c => c.visible).length;
-            console.log(`💥 Après power-up destructeur: ${briquesRestantes} briques, ${coeursRestants} cœurs restants`);
-            
-            // 🎯 DÉTECTER FIN DE NIVEAU si toutes les briques/cœurs sont détruits
-            if (briquesRestantes === 0 || (phaseJeu === 'petits_coeurs' && coeursRestants === 0)) {
-                console.log('🎆 Power-up destructeur a détruit les derniers éléments → Fin de niveau');
-                detecterFinNiveau();
+            if (!cible) { score += 100; afficherMessagePowerupSimple('+100'); return; }
+            const x = cible.x + cible.w/2, y = cible.y + cible.h/2;
+            const rayon = Math.max(70, Math.min(120, C.W * .2));
+            let touches = 0;
+            for (const b of briques) {
+                if (!b.visible) continue;
+                const dx = Math.abs(b.x + b.w/2 - x), dy = Math.abs(b.y + b.h/2 - y);
+                const ligne = dy <= (cible.h + b.h) / 2;
+                const colonne = dx <= (cible.w + b.w) / 2;
+                const touche = type === 'explosion_ligne' ? ligne
+                    : type === 'eclair_vertical' ? colonne
+                    : type === 'laser_croix' ? ligne || colonne
+                    : dx * dx + dy * dy <= rayon * rayon;
+                if (!touche) continue;
+                b.visible = false; b.vie = 0; brises++; score += 50; touches++;
+                grilleCollision.supprimerBrique(b);
+                // Budget constant de particules, même sur un mur entier.
+                if (touches <= 8) ajouterParticules(b.x + b.w/2, b.y + b.h/2, couleur, 3);
             }
+            window.bonusCollecteBateau = { fin: Date.now() + 900, couleur };
+            AudioSystem.playBrickBreakCrack();
+            afficherMessagePowerupSimple((type === 'onde_choc' ? '◉' : type === 'boule_feu' ? '🔥' : '⚡') + ' ×' + touches + '  +' + touches * 50);
+            const espoirEnAttente = narrationManager?.currentPhase === 22 && powerUps.some(p => p.type === 'rainbow_hope' && !p.collected);
+            if (!briques.some(b => b.visible) && !espoirEnAttente) detecterFinNiveau();
         }
 
         function dessinerPowerUps() {
@@ -12471,6 +12584,8 @@ if (!MODE_DEV) {
                         gray_heart: ['heart', '#939d9e'], red_heart: ['heart', '#db655e'],
                         open_hands: ['hands', '#cda079'], vibrant_heart: ['heart', '#d384a5'],
                         barbed_wire: ['chain', '#91a9ae'],
+                        multiballe: ['star', '#73ddd5'], bateau_large: ['star', '#ffe078'],
+                        balle_percante: ['bolt', '#ee9254'],
                         etoile_montante: ['star', '#e6b453'], poxerstart: ['star', '#b894c2'],
                         broken_heart: ['heart', '#a76a78'], white_heart: ['heart', '#e6dfcb'],
                         black_heart: ['heart', '#52606b'], chain: ['chain', '#91a9ae'],
@@ -12804,6 +12919,12 @@ if (!MODE_DEV) {
 
                     // Effets selon le type de power-up
                     switch(power.type) {
+                        case 'multiballe':
+                        case 'bateau_large':
+                        case 'balle_percante':
+                            activerBonusFun(power.type);
+                            break;
+
                         case 'etoile_montante':
                             // Créer une étoile qui monte au ciel + 1000 XP
                             creerEtoileMontante(power.x + power.w/2, power.y + power.h/2);
@@ -12818,55 +12939,26 @@ if (!MODE_DEV) {
                             afficherMessagePowerupSimple(message);
                             break;
 
-                        case 'poxerstart':
-                            // Active le mode tir étoiles POXERSTART pendant 7 secondes
-                            // Système séparé du mode tir MUR (phases 17-22)
-                            if(!window.modeTirStars?.actif || Date.now() >= window.modeTirStars.fin) {
-                                const finTirStars = Date.now() + 7000;
-                                window.modeTirStars = { actif: true, fin: finTirStars };
-                                ajouterParticules(power.x + power.w/2, power.y + power.h/2, '#FF69B4', 8);
-                                console.log('🌟 Mode tir étoiles POXERSTART activé (7s)');
-
-                                // 🔊 Son de collecte power-up
-                                AudioSystem.playCollect();
-
-                                // Message simple avec traduction
-                                const message = getTranslatedText('powerups.poxerstart', '🌟 Poxerstart activé - 7 secondes');
-                                afficherMessagePowerupSimple(message);
-
-                                // Indicateur visuel sur la raquette
-                                raquette.poxerstart = true;
-                                raquette.poxerstartFin = finTirStars;
-                            } else {
-                                console.log('⚠️ Poxerstart déjà actif');
-                            }
+                        case 'poxerstart': {
+                            // Chaque collecte rend sept secondes complètes, sans cumul illimité.
+                            const fin = Date.now() + 7000;
+                            window.modeTirStars = { actif: true, fin };
+                            raquette.poxerstart = true;
+                            raquette.poxerstartFin = fin;
+                            ajouterParticules(power.x + power.w/2, power.y + power.h/2, '#FF69B4', 8);
+                            AudioSystem.playCollect();
+                            afficherMessagePowerupSimple(getTranslatedText('powerups.poxerstart', '🌟 Poxerstart activé - 7 secondes'));
                             break;
-
+                        }
                         case 'vitesse':
-                            // Balle plus rapide pendant 60 secondes (ne pas cumuler)
-                            if(!balle.vitesseActive) {
-                                balle.multiplicateurVitesse = 1.8; // Fixe à 1.8x pour éviter l'accumulation
-                                balle.vitesseActive = true;
-                                balle.vitesseFinTime = Date.now() + 60000; // 60s (1 minute complète)
-
-                                // Effet visuel de traînée verte
-                                balle.traineeVerte = true;
-
-                                setTimeout(() => {
-                                    balle.multiplicateurVitesse = 1; // Reset à 1 au lieu de diviser
-                                    balle.vitesseActive = false;
-                                    balle.traineeVerte = false;
-                                }, 60000);
-
-                                ajouterParticules(power.x + power.w/2, power.y + power.h/2, '#00FF00', 15);console.log('💨 Mode vitesse TURBO activé (60s) - 1.8x plus rapide!');
-
-                                // 🔊 Son de collecte power-up
-                                AudioSystem.playCollect();
-
-                                // Message simple
-                                afficherMessagePowerupSimple(getTranslatedText('powerups.turbo_speed', '💨 Vitesse turbo activée !'));
-                            } else {
-                            }
+                            // Échéance liée à la balle, sans callback survivant à une nouvelle partie.
+                            balle.multiplicateurVitesse = 1.8;
+                            balle.vitesseActive = true;
+                            balle.vitesseFinTime = Date.now() + 60000;
+                            balle.traineeVerte = true;
+                            ajouterParticules(power.x + power.w/2, power.y + power.h/2, '#80df9f', 8);
+                            AudioSystem.playCollect();
+                            afficherMessagePowerupSimple(getTranslatedText('powerups.turbo_speed', '💨 Vitesse turbo activée !'));
                             break;
 
                         case 'red_cross':
@@ -13023,7 +13115,7 @@ if (!MODE_DEV) {
                         case 'allume_lanterne':
                             // Allumer la lanterne si elle est éteinte
                             if(!lanterne.active) {
-                                lanterne.active = true;
+                                lanterne.active = true; window.auraVeritePhase = narrationManager.currentPhase;
                                 lanterne.intensite = 1.0;
                                 ajouterParticules(power.x + power.w/2, power.y + power.h/2, '#FFA500', 12);
 
@@ -13059,6 +13151,7 @@ if (!MODE_DEV) {
                     }
 
                     // Toujours supprimer le power-up après contact (même si effet ignoré)
+                    window.bonusCollecteBateau = { fin: Date.now() + 750, couleur: '#ffe078' };
                     powerUps.splice(i, 1);
                     }
                 }
@@ -13456,6 +13549,13 @@ if (!MODE_DEV) {
 
         // 🎆 ANIMATION D'EXPLOSION DE L'ICÔNE COLLECTOR ET COLLECTION AUTOMATIQUE D'ÉNIGME
         function animerExplosionIconeCollector(callback = null) {
+            window.pauseFinNiveau = true;
+            balle.visible = false;
+            balle.dx = balle.dy = 0;
+            projectiles = [];
+            starsProjectiles = [];
+            window.bonusFun = null;
+
 
             // Position de l'icône centrale thématique
             const centralIcon = menuEnigmesCanvas.centralIcon;
@@ -14545,6 +14645,33 @@ if (!MODE_DEV) {
         };
 
         // Fonction optimisée pour dessiner l'icône centrale
+        function libererEtoilesCoeur(x, y, nombre = 1) {
+            const maintenant = Date.now();
+            const etat = window.etoilesCoeur || (window.etoilesCoeur = { prochaine: 0, dernierClic: -Infinity });
+            if (menuEnigmesCanvas.visible || !jeu) return;
+            if (nombre > 1) {
+                if (maintenant - etat.dernierClic < 450) return;
+                etat.dernierClic = maintenant;
+            } else if (maintenant < etat.prochaine) return;
+            etat.prochaine = maintenant + 700 + Math.random() * 900;
+            let disponibles = 12 - particules.filter(p => p.origineCoeur).length;
+            for (let i = 0; i < Math.min(nombre, disponibles); i++) {
+                particules.push({ x: x + (Math.random() - .5) * 16, y: y - 14,
+                    vx: (Math.random() - .5) * 1.8, vy: -1.8 - Math.random() * 1.8,
+                    couleur: ['#ffe078', '#fff3b0', '#aee5ef'][Math.floor(Math.random() * 3)],
+                    vie: 65 + Math.random() * 35, taille: 3 + Math.random() * 3,
+                    type: 'etoile', origineCoeur: true });
+            }
+        }
+
+        function toucherCoeurCentral(x, y) {
+            const zone = menuEnigmesCanvas.centralIcon;
+            if (menuEnigmesCanvas.visible || !window.coeurCentralDessine || Date.now() - window.coeurCentralDessine > 250) return false;
+            if (x < zone.x || x > zone.x + zone.width || y < zone.y || y > zone.y + zone.height) return false;
+            libererEtoilesCoeur(zone.x + zone.width/2, zone.y + zone.height/2, 4);
+            return true;
+        }
+
         function dessinerIconeCentrale(isPhase23 = false) {
             // Ne pas afficher l'icône si l'animation est en cours (sauf Phase 23)
             if (!isPhase23 && animationIconeMenu.active) return;
@@ -14553,6 +14680,8 @@ if (!MODE_DEV) {
             const centerX = C.W / 2;
             const centerY = isPhase23 ? 60 : C.H * 0.30;
             const iconSize = 60;
+            window.coeurCentralDessine = Date.now();
+            libererEtoilesCoeur(centerX, centerY);
 
             // Zone cliquable mise à jour seulement si nécessaire
             if (_iconeCache.needsUpdate) {
@@ -14873,6 +15002,10 @@ if (!MODE_DEV) {
                 if(p.type === 'coeur') {
                     // Cœurs : pas de gravité, continuent vers le haut
                     p.vy *= 0.99; // Légère décélération
+                } else if(p.origineCoeur) {
+                    // Ascension continue : aucune gravité ni boucle d'animation séparée.
+                    p.vx *= .995;
+                    p.vy = Math.min(-1.8, p.vy);
                 } else if(p.type === 'etoile') {
                     // Étoiles : mouvement flottant avec scintillement
                     p.vx *= 0.98;
@@ -15435,6 +15568,7 @@ if (!MODE_DEV) {
 
         // Tirer un projectile étoile depuis le bateau
         function tirerProjectile(mouseX, mouseY) {
+            if (window.pauseFinNiveau) return;
             // ⚡ LIMITE DE SÉCURITÉ : Max 25 projectiles à l'écran simultanément
             if (projectiles.length >= 25) {
                 console.log('⚠️ Limite de projectiles atteinte (25) - ignoré pour performances');
@@ -15537,6 +15671,7 @@ if (!MODE_DEV) {
 
         // Mettre à jour les projectiles
         function mettreAJourProjectiles() {
+            if (window.pauseFinNiveau) return;
             const phaseActuelle = narrationManager ? narrationManager.currentPhase : 0;
             const isWallPhase = phaseActuelle >= 17 && phaseActuelle <= 23 && phaseJeu === 'mur';
             
@@ -15828,7 +15963,7 @@ if (!MODE_DEV) {
                                                         score += 500;
                                                         break;
                                                     case 'allume_lanterne':
-                                                        lanterne.active = true;
+                                                        lanterne.active = true; window.auraVeritePhase = narrationManager.currentPhase;
                                                         lanterne.intensite = 1.0;
                                                         break;
                                                 }
@@ -16046,11 +16181,25 @@ if (!MODE_DEV) {
         }
 
         // Physique zen de la bulle - UNIQUEMENT pour le mode casse-briques
-        function mettreAJourBulle() {
+        function mettreAJourBulle(balleActive = balle, secondaire = false) {
+            if (window.pauseFinNiveau) return;
+            const bonus = actualiserBonusFun();
+            if (balleActive.vitesseActive && Date.now() >= balleActive.vitesseFinTime) {
+                balleActive.multiplicateurVitesse = 1;
+                balleActive.vitesseActive = false;
+                balleActive.traineeVerte = false;
+            }
+            if (!secondaire && !pauseBalle.active) {
+                for (const extra of bonus.balles.slice()) {
+                    if (!bonus.balles.includes(extra)) continue;
+                    mettreAJourBulle(extra, true);
+                    if (extra.visible && powerUps.length) mettreAJourPowerUps(extra);
+                }
+            }
             // Déclarer phaseActuelle en début de fonction pour la rendre accessible partout
             const phaseActuelle = narrationManager ? narrationManager.currentPhase : 0;
             
-            // Gérer la balle pour le mode casse-briques (lanterne ET mur)
+            // Gérer la balleActive pour le mode casse-briques (lanterne ET mur)
             if(phaseJeu !== 'lanterne' && phaseJeu !== 'mur') {
                 return; // Ignorer dans les autres phases
             }
@@ -16064,95 +16213,107 @@ if (!MODE_DEV) {
             }
 
             // Attendre le clic de l'utilisateur avant de commencer
-            if(balle.enAttente) {
-                // Faire suivre la balle à la raquette pendant l'attente
-                balle.x = raquette.x + C.PW * 0.7; // Position à l'avant du bateau
-                balle.y = raquette.y - C.BS - 12;
+            if(balleActive.enAttente) {
+                // Faire suivre la balleActive à la raquette pendant l'attente
+                balleActive.x = raquette.x + C.PW * 0.7; // Position à l'avant du bateau
+                balleActive.y = raquette.y - C.BS - 12;
                 return; // Ne pas bouger tant que l'utilisateur n'a pas cliqué
             }
 
             // Appliquer le multiplicateur de vitesse s'il existe
-            let vitesseMulti = balle.multiplicateurVitesse || 1;
+            let vitesseMulti = balleActive.multiplicateurVitesse || 1;
             
             // 🔥 Mode lanterne : vitesse × 1.3 (réduit de 1.5 pour PC)
             if(phaseJeu === 'lanterne') {
                 vitesseMulti *= 1.3;
             }
             
-            // Mouvement de la balle (vitesse fixe classique casse-briques)
-            balle.x += balle.dx * vitesseMulti;
-            balle.y += balle.dy * vitesseMulti;
+            // Vitesse de base doublée pour la balleActive, indépendamment des tirs.
+            vitesseMulti *= 2;
+
+            // Mouvement de la balleActive (vitesse fixe classique casse-briques)
+            balleActive.x += balleActive.dx * vitesseMulti;
+            balleActive.y += balleActive.dy * vitesseMulti;
 
             // Mode casse-briques : rebonds classiques (lanterne et mur)
             if(phaseJeu === 'lanterne' || phaseJeu === 'mur') {
                 // Rebonds sur les bords gauche/droite
-                if(balle.x <= 0 || balle.x >= C.W) {
-                    balle.dx = -balle.dx;
-                    balle.x = Math.max(0, Math.min(C.W, balle.x));
+                if(balleActive.x <= 0 || balleActive.x >= C.W) {
+                    balleActive.dx = -balleActive.dx;
+                    balleActive.x = Math.max(0, Math.min(C.W, balleActive.x));
                     // 🔊 Son de rebond sur les murs
                     AudioSystem.playBounce();
                 }
 
                 // Rebond sur le haut
                 const hauteurInterface = Math.max(C.H * 0.12, 60);
-                if(balle.y <= hauteurInterface) {
-                    balle.dy = -balle.dy;
-                    balle.y = hauteurInterface;
+                if(balleActive.y <= hauteurInterface) {
+                    balleActive.dy = -balleActive.dy;
+                    balleActive.y = hauteurInterface;
                     // 🔊 Son de rebond sur le haut
                     AudioSystem.playBounce();
                 }
 
                 // Rebond sur le bateau
-                if(balle.dy > 0 && balle.y + C.BS >= raquette.y &&
-                   balle.x >= raquette.x && balle.x <= raquette.x + C.PW) {
-                    balle.dy = -Math.abs(balle.dy); // Toujours vers le haut
-                    balle.y = raquette.y - C.BS;
+                if(balleActive.dy > 0 && balleActive.y + C.BS >= raquette.y &&
+                   balleActive.y - C.BS <= raquette.y + C.PH &&
+                   balleActive.x >= raquette.x && balleActive.x <= raquette.x + C.PW) {
+                    balleActive.dy = -Math.abs(balleActive.dy); // Toujours vers le haut
+                    balleActive.y = raquette.y - C.BS;
 
                     // Modifier l'angle selon la position sur le bateau
                     const centreRaquette = raquette.x + C.PW/2;
-                    const ecart = (balle.x - centreRaquette) / (C.PW/2);
-                    balle.dx = (phaseJeu === 'lanterne' || phaseJeu === 'mur' ? C.SP * 1.5 : C.SP) * ecart * 0.8 * multiplicateurPuissance;
+                    const ecart = (balleActive.x - centreRaquette) / (C.PW/2);
+                    balleActive.dx = (phaseJeu === 'lanterne' || phaseJeu === 'mur' ? C.SP * 1.5 : C.SP) * ecart * 0.8 * multiplicateurPuissance;
 
                     // 🔊 Son de rebond sur le bateau (raquette)
                     AudioSystem.playBounce();
                 }
             } else if(phaseJeu === 'tir_coeurs_haut') {
                 // Mode étoiles : traverser les bords avec téléportation
-                if(balle.x < -C.BS) {
-                    balle.x = C.W + C.BS; // Réapparaît à droite
-                    ajouterParticules(balle.x, balle.y, '#FFD700', 8);
+                if(balleActive.x < -C.BS) {
+                    balleActive.x = C.W + C.BS; // Réapparaît à droite
+                    ajouterParticules(balleActive.x, balleActive.y, '#FFD700', 8);
                 }
-                if(balle.x > C.W + C.BS) {
-                    balle.x = -C.BS; // Réapparaît à gauche
-                    ajouterParticules(balle.x, balle.y, '#FFD700', 8);
+                if(balleActive.x > C.W + C.BS) {
+                    balleActive.x = -C.BS; // Réapparaît à gauche
+                    ajouterParticules(balleActive.x, balleActive.y, '#FFD700', 8);
                 }
 
                 // Téléportation verticale aussi
                 const hauteurInterface = Math.max(C.H * 0.12, 60);
-                if(balle.y < hauteurInterface - C.BS) {
-                    balle.y = C.H + C.BS; // Réapparaît en bas
-                    ajouterParticules(balle.x, balle.y, '#FFD700', 8);
+                if(balleActive.y < hauteurInterface - C.BS) {
+                    balleActive.y = C.H + C.BS; // Réapparaît en bas
+                    ajouterParticules(balleActive.x, balleActive.y, '#FFD700', 8);
                 }
             }
 
-            // Perte de vérité (bas) - seulement dans les phases où la balle rebondit
-            if(balle.y >= C.H && phaseJeu !== 'tir_coeurs_haut') {
-                perdreVie();
+            // Perte de vérité (bas) - seulement dans les phases où la balleActive rebondit
+            if(balleActive.y >= C.H && phaseJeu !== 'tir_coeurs_haut') {
+                if (secondaire) {
+                    balleActive.visible = false;
+                    const index = bonus.balles.indexOf(balleActive);
+                    if (index >= 0) bonus.balles.splice(index, 1);
+                } else if (bonus.balles.length) {
+                    Object.assign(balleActive, bonus.balles.shift());
+                } else {
+                    perdreVie();
+                }
                 return;
             }
 
-            // 🚀 OPTIMISATION : Collision balle-briques avec grille spatiale
+            // 🚀 OPTIMISATION : Collision balleActive-briques avec grille spatiale
             let briqueTouchee = false;
             
             // Obtenir seulement les briques candidates (performance O(1) au lieu de O(n))
-            const briquesCandidates = grilleCollision.obtenirCandidates(balle.x, balle.y, C.BS);
+            const briquesCandidates = grilleCollision.obtenirCandidates(balleActive.x, balleActive.y, C.BS);
             
             briquesCandidates.forEach(brique => {
                 if(briqueTouchee) return; // Arrêter si on a déjà touché une brique
                 if(!brique.visible) return;
 
-                if(balle.x + C.BS >= brique.x && balle.x - C.BS <= brique.x + brique.w &&
-                   balle.y + C.BS >= brique.y && balle.y - C.BS <= brique.y + brique.h) {
+                if(balleActive.x + C.BS >= brique.x && balleActive.x - C.BS <= brique.x + brique.w &&
+                   balleActive.y + C.BS >= brique.y && balleActive.y - C.BS <= brique.y + brique.h) {
 
                     // Protection anti-rebond multiple - temps minimum entre coups
                     const tempsActuel = Date.now();
@@ -16174,21 +16335,23 @@ if (!MODE_DEV) {
                         brique.dernierCoup = tempsActuel;
 
                         // Rebond sur la brique
-                        const centreBalleX = balle.x;
+                        const centreBalleX = balleActive.x;
                         const centreBriqueX = brique.x + brique.w/2;
-                        const centreBalleY = balle.y;
+                        const centreBalleY = balleActive.y;
                         const centreBriqueY = brique.y + brique.h/2;
 
                         // Déterminer si le rebond est horizontal ou vertical
                         const deltaX = Math.abs(centreBalleX - centreBriqueX);
                         const deltaY = Math.abs(centreBalleY - centreBriqueY);
 
-                        if (deltaX > deltaY) {
+                        if (bonus.perceFin > Date.now()) {
+                            // La balle traverse : pas de rebond, dégâts habituels.
+                        } else if (deltaX > deltaY) {
                             // Rebond horizontal (côtés gauche/droite)
-                            balle.dx = -balle.dx;
+                            balleActive.dx = -balleActive.dx;
                         } else {
                             // Rebond vertical (haut/bas)
-                            balle.dy = -balle.dy;
+                            balleActive.dy = -balleActive.dy;
                         }
 
                         // 🔊 Son de rebond sur brique
@@ -16200,7 +16363,7 @@ if (!MODE_DEV) {
                         brises++;
                         
                         // 💥 MODE BALLE : Compteur pour power-ups destructeurs tous les 4 briques
-                        if (modeTirMur === 'balle') {
+                        if (modeTirMur === 'balleActive') {
                             briquesCasseesModeBalle++;
                             if (briquesCasseesModeBalle >= 4) {
                                 briquesCasseesModeBalle = 0; // Réinitialiser le compteur
@@ -16244,7 +16407,7 @@ if (!MODE_DEV) {
 
                         // Désactivé : afficherMessage(brique.etape.msg, 4000, brique.etape.nom); // Affichage 4s avec mot en rouge
 
-                        // Désactivé : Pause de la balle pendant 4 secondes
+                        // Désactivé : Pause de la balleActive pendant 4 secondes
                         // pauseBalle.active = true;
                         // pauseBalle.fin = Date.now() + 4000;
                         }
@@ -16263,29 +16426,29 @@ if (!MODE_DEV) {
                     // Vérifier la condition de fin selon le mode de jeu
                     if(phaseJeu === 'lanterne' || phaseJeu === 'stars' || phaseJeu === 'mur') {
                         // Mode briques : vérifier si toutes les briques sont détruites
-                        const briquesRestantes = briques.filter(b => b.visible).length;console.log(`🔍 Vérif briques restantes (balle): ${briquesRestantes}, phase: ${phaseJeu}`);
+                        const briquesRestantes = briques.filter(b => b.visible).length;console.log(`🔍 Vérif briques restantes (balleActive): ${briquesRestantes}, phase: ${phaseJeu}`);
                         if(briquesRestantes === 0) {
                             // 🌈 EXCEPTION PHASE 22 : Ne pas terminer si power-up Espoir pas collecté !
                             if (phaseActuelle === 22 && phaseJeu === 'mur') {
                                 // Vérifier si le power-up existe et n'est PAS collecté
                                 const espoirPresent = powerUps && powerUps.some(p => p.type === 'rainbow_hope' && !p.collected);
                                 if (espoirPresent) {
-                                    console.log('🌈 Phase 22 : Mur détruit mais power-up ESPOIR pas encore collecté (collision balle) !');
+                                    console.log('🌈 Phase 22 : Mur détruit mais power-up ESPOIR pas encore collecté (collision balleActive) !');
                                     console.log('   → La phase ne se termine pas automatiquement.');
                                     // Ne rien faire - attendre la collecte du power-up
                                     return; // ← Sortir sans transition ET sans animation
                                 }
                             }
 
-                            console.log('🎯 Toutes les briques détruites (balle)! Transition vers phase suivante...');
+                            console.log('🎯 Toutes les briques détruites (balleActive)! Transition vers phase suivante...');
 
                             // Auto-récupérer les powerups restants
-                            if(powerUps && powerUps.length > 0) {console.log(`🎁 Auto-récupération de ${powerUps.length} powerups restants (balle)`);
+                            if(powerUps && powerUps.length > 0) {console.log(`🎁 Auto-récupération de ${powerUps.length} powerups restants (balleActive)`);
                                 powerUps.forEach(powerup => {
                                     switch(powerup.type) {
                                         case 'etoile_montante': score += 1000; break;
                                         case 'bonus_points': score += 500; break;
-                                        case 'allume_lanterne': lanterne.active = true; lanterne.intensite = 1.0; break;
+                                        case 'allume_lanterne': lanterne.active = true; window.auraVeritePhase = narrationManager.currentPhase; lanterne.intensite = 1.0; break;
                                     }
                                     if(window.ajouterParticules) {
                                         ajouterParticules(powerup.x + powerup.w/2, powerup.y + powerup.h/2, '#FFD700', 15);
@@ -17426,6 +17589,7 @@ Elle a besoin de ponts.`
 
         // 🔄 RECRÉER PHASE ACTUELLE - Sans intro ni narration
         function recreerPhaseActuelle(redonnerVies = false) {
+            reinitialiserEffetsNiveau();
             console.log('🔄 Recréation de la phase actuelle sans intro...');
             
             // Récupérer la phase en cours
@@ -18272,6 +18436,7 @@ Elle a besoin de ponts.`
             // Objets kawaii réservés au mode secret uniquement
             // (Les objets kawaii sont maintenant dans le module secret)
 
+            dessinerMissilesMur();
             dessinerParticules();
             dessinerPluie(); // Dessiner la pluie (phase 5)
 
@@ -18294,7 +18459,6 @@ Elle a besoin de ponts.`
             dessinerEtoileCompteur(); // Étoile avec compteur de clics corbeau
             dessinerMessagePowerupSimple(); // Messages simples des powerups en haut
             dessinerMessageNarratifSimple(); // Messages narratifs centrés
-            dessinerBoutonPasser(); // Bouton passer simple en haut
 
             // ⚡ OPTIMISATION: Menu énigmes - N'appeler que si visible
             if (menuEnigmesCanvas.visible) {
@@ -18913,10 +19077,17 @@ Elle a besoin de ponts.`
         }
 
         // Événements tactiles - REFONTE SIMPLIFIÉE
+        document.getElementById('intro-skip').addEventListener('click', () => {
+            if (!storyboardInitialEnCours || storyboardInitialTermine ||
+                messageNarratifActif?.placement !== 'intro' || menuEnigmesCanvas.visible) return;
+            AudioSystem.playNegative();
+            afficherMessagePowerupSimple(getTranslatedText('interface.system.no_exclamation', 'NON!'));
+        });
         const boutonTitreHud = document.getElementById('hud-title');
         const boutonSonHud = document.getElementById('hud-speaker');
         let dispositionBoutonsHud = '';
         function masquerBoutonsHud() {
+            document.getElementById('intro-skip').hidden = true;
             boutonSonHud.hidden = true;
             boutonTitreHud.hidden = true;
             dispositionBoutonsHud = '';
@@ -18925,7 +19096,7 @@ Elle a besoin de ponts.`
             const coupe = musicManager ? musicManager.isMuted : AudioSystem.muted;
             const ouvert = menuEnigmesCanvas.visible;
             const titre = getTranslatedText('ui.game_title', 'Petit Bateau Rouge');
-            const signature = [C.W, C.H, coupe, ouvert, titre].join(':');
+            const signature = [C.W, C.H, canvas.clientWidth, canvas.clientHeight, canvas.offsetLeft, canvas.offsetTop, coupe, ouvert, titre].join(':');
             if (signature === dispositionBoutonsHud) return;
             dispositionBoutonsHud = signature;
             const sx = canvas.clientWidth / C.W, sy = canvas.clientHeight / C.H;
@@ -18945,7 +19116,13 @@ Elle a besoin de ponts.`
             observer.observe(canvas);
             observer.observe(canvas.parentElement);
         }
-        function basculerMenuDepuisTitre() {
+        function basculerMenuDepuisTitre(event) {
+            // Valider la position réelle, même si une ancienne zone DOM est décalée.
+            if (event && event.detail !== 0) {
+                const {x, y} = positionLogiqueSecret(event);
+                const box = PixelHUD.layout(C).title;
+                if (x < box.x || x >= box.x + box.w || y < box.y || y >= box.y + box.h) return;
+            }
             if (menuEnigmesCanvas.visible) fermerMenuEnigmesCanvas();
             else ouvrirMenuEnigmesCanvas();
         }
@@ -19021,6 +19198,7 @@ Elle a besoin de ponts.`
             const pos = positionLogiqueSecret(e);
             const x = pos.x;
             const y = pos.y || 0;
+            if (toucherCoeurCentral(x, y)) return;
             
             // ═══════════════════════════════════════════════════════════════
             // 🎯 PRIORITÉ 1: MENU ÉNIGMES OUVERT
@@ -19276,11 +19454,6 @@ Elle a besoin de ponts.`
             // ═══════════════════════════════════════════════════════════════
             // 🎯 PRIORITÉ 3: BOUTON "PASSER" (si visible)
             // ═══════════════════════════════════════════════════════════════
-            if (verifierClicBoutonPasser && verifierClicBoutonPasser(x, y)) {
-                if (AudioSystem && AudioSystem.playNegative) AudioSystem.playNegative();
-                afficherMessagePowerupSimple(getTranslatedText('interface.system.no_exclamation', 'NON!'));
-                return;
-            }
             
             // ═══════════════════════════════════════════════════════════════
             // 🎯 PRIORITÉ 4: INTERACTIONS DE JEU
@@ -20174,7 +20347,7 @@ Elle a besoin de ponts.`
                         balle.enAttente = true;
                         balle.dx = 0;
                         balle.dy = 0;
-                        lanterne.active = true; // Activer la lanterne pour la rendre visible
+                        lanterne.active = true; window.auraVeritePhase = narrationManager.currentPhase; // Activer la lanterne pour la rendre visible
                         lanterne.intensite = 1.0;
                     }
                     return;
@@ -20194,26 +20367,10 @@ Elle a besoin de ponts.`
                 }
             }
 
-            // Vérifier d'abord les clics sur l'icône centrale thématique
-            const centralIcon = menuEnigmesCanvas.centralIcon;
-            if (x >= centralIcon.x && x <= centralIcon.x + centralIcon.width &&
-                y >= centralIcon.y && y <= centralIcon.y + centralIcon.height) {
-                // Clic sur l'icône centrale - ouvrir le menu énigmes
-                ouvrirMenuEnigmesCanvas();
-                return;
-            }
+            // Le cœur libère des étoiles ; le menu reste accessible dans le bandeau.
+            if (toucherCoeurCentral(x, y)) return;
 
-            // Vérifier les clics sur les icônes en haut (si elles existent)
-            if (menuEnigmesCanvas.topIcons && menuEnigmesCanvas.topIcons.length > 0) {
-                for (let icon of menuEnigmesCanvas.topIcons) {
-                    if (x >= icon.x && x <= icon.x + icon.width &&
-                        y >= icon.y && y <= icon.y + icon.height) {
-                        // Clic sur une icône en haut - ouvrir le menu énigmes
-                        ouvrirMenuEnigmesCanvas();
-                        return;
-                    }
-                }
-            }
+            // Les anciennes zones d'icônes collectées ne donnent plus accès au menu.
 
             // Vérifier les clics dans le menu énigmes si ouvert
             if (menuEnigmesCanvas.visible) {
@@ -20270,13 +20427,6 @@ Elle a besoin de ponts.`
             // L'ancien bouton menu énigmes est remplacé par les icônes en haut
 
             // Vérifier le clic sur le bouton passer
-            if (verifierClicBoutonPasser(x, y)) {
-                // Bouton fictif - afficher "NON!" au lieu de passer
-                // 🔊 Son de refus
-                AudioSystem.playNegative();
-                afficherMessagePowerupSimple(getTranslatedText('interface.system.no_exclamation', 'NON!'));
-                return;
-            }
 
             if(animationBateau.active || narrationManager.isTransitioning) { return; } // Bloquer pendant l'animation et la narration
             
@@ -20956,10 +21106,12 @@ Elle a besoin de ponts.`
         function dessinerTextesVolants() {
             if (textesVolants.length === 0) return;
 
-            // ⚡ OPTIMISATION ULTRA: Dessiner tous les textes sans contour (plus rapide)
+            // Contour blanc derrière les lettres foncées pour rester lisible sur la mer.
             // Adapter la couleur selon le mode jour/nuit
             ctx.save();
             ctx.textAlign = 'center';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineJoin = 'round';
             ctx.fillStyle = (periode === 'nuit') ? '#ffffff' : '#2c3e50'; // Blanc la nuit, foncé le jour
 
             // Grouper par taille pour minimiser les changements de font
@@ -20973,10 +21125,12 @@ Elle a besoin de ponts.`
             // Dessiner chaque groupe avec UN SEUL changement de font
             Object.keys(textesParTaille).forEach(tailleKey => {
                 ctx.font = `800 ${tailleKey}px monospace`; // UNE FOIS par groupe
+                ctx.lineWidth = Math.max(2, Number(tailleKey) * .12);
                 
                 textesParTaille[tailleKey].forEach(texte => {
                     ctx.globalAlpha = texte.alpha;
-                    ctx.fillText(texte.texte, texte.x, texte.y); // UN SEUL fillText (pas de stroke)
+                    if (periode !== 'nuit') ctx.strokeText(texte.texte, texte.x, texte.y);
+                    ctx.fillText(texte.texte, texte.x, texte.y);
                 });
             });
 
@@ -21364,6 +21518,7 @@ Elle a besoin de ponts.`
                     mettreAJourProjectiles(); // Nouveau système de projectiles
                     if (window.GamePerf) window.GamePerf.measure('ball', mettreAJourBulle);
                     else mettreAJourBulle();
+                    mettreAJourMissilesMur();
                     mettreAJourLaser(); // Laser phase 23
                     mettreAJourCoeursFlottants(); // 💖 Mode tir cœur libre
                     
@@ -21465,15 +21620,7 @@ Elle a besoin de ponts.`
 
             // Affichage direct de l'intro Phase 1 avec bouton passer
             // Utiliser notre système simple
-            afficherMessageNarratifSimple(getTranslatedText('narrative.phase1.intro_full', "On m'a dit qu'ils étaient tous\ndes monstres...\nOn m'a dit tant de mal,\ntant de malheurs\nsur eux...\nMais moi,\nj'ai préféré aller voir\nde mes propres yeux..."), 12000);
-
-            // Activer le bouton passer pendant l'intro
-            boutonPasser.actif = true;
-
-            // Désactiver le bouton après l'intro (même timing que le message narratif)
-            setTimeout(() => {
-                boutonPasser.actif = false;
-            }, 12000);
+            afficherMessageNarratifSimple(getTranslatedText('narrative.phase1.intro_full', "On m'a dit qu'ils étaient tous\ndes monstres...\nOn m'a dit tant de mal,\ntant de malheurs\nsur eux...\nMais moi,\nj'ai préféré aller voir\nde mes propres yeux..."), 12000, 'intro');
 
             // 🎯 AFFICHER LE MESSAGE "NON ON PEUT PAS LAISSER PASSER ÇA" À LA FIN
             setTimeout(() => {

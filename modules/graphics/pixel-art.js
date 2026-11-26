@@ -168,6 +168,101 @@
             dot(ctx, '#6d939d', px - 6, py + height, width + 8, 2);
             dot(ctx, '#426b80', px - 12, py + height + 2, 8, 2);
         },
+        boatBounds(r, C) {
+            const height = C.PH * 5.65;
+            const waterline = r.y + C.PH * 1.3;
+            const drawHeight = height * 68 / 64;
+            return {top: waterline - drawHeight, height: drawHeight, waterline};
+        },
+        boatAura(ctx, r, C, effets, time = Date.now()) {
+            if (!effets.auraVerite && !effets.etoiles && !effets.turbo && !effets.large && !effets.perce && !effets.balles) return;
+            const u = Math.max(2, Math.round(C.PH / 8));
+            const {top, waterline} = window.PixelArt.boatBounds(r, C);
+            const centre = r.x + C.PW * .53;
+            const cadence = Math.floor(time / 160);
+            const echelle = effets.large ? 2 : 1;
+            const largeur = C.PW * 1.65 * echelle;
+            const hauteur = (waterline - top) * 1.2 * echelle;
+            ctx.save();
+            // Flammes en marches d'escalier, derrière les voiles : pas de filtre ni de flou.
+            for (let i = 0; i < 11; i++) {
+                const bord = Math.abs(i - 5) / 5;
+                const monte = ((i * 3 + cadence) % 4) * u;
+                const h = hauteur * (.3 + (1 - bord) * .83) + monte;
+                const x = centre - largeur / 2 + i * largeur / 11;
+                const w = Math.ceil(largeur / 11) + 1;
+                ctx.globalAlpha = .2;
+                dot(ctx, '#ffb82e', x, waterline - h, w, h);
+                ctx.globalAlpha = .33;
+                dot(ctx, '#ffe778', x + u, waterline - h + u * 5, Math.max(u, w - u * 2), Math.max(u, h - u * 5));
+                ctx.globalAlpha = .7;
+                dot(ctx, '#fff2ac', x + u, waterline - h, u, u * 3);
+            }
+            // Deux éclairs à déplacements discrets, sans clignotement plein écran.
+            ctx.globalAlpha = .85;
+            for (const cote of [-1, 1]) {
+                const x = centre + cote * largeur * .46;
+                const y = waterline - hauteur * .52 + (cadence % 3) * u * 2;
+                dot(ctx, '#fff4bd', x, y, u * 2, u * 3);
+                dot(ctx, '#fff4bd', x - cote * u, y + u * 3, u * 2, u);
+                dot(ctx, '#fff4bd', x - cote * u * 2, y + u * 4, u * 2, u * 3);
+            }
+            ctx.restore();
+        },
+        boatEffects(ctx, r, C, effets, time = Date.now()) {
+            // Quelques rectangles sur la grille : aucun flou, gradient ou particule persistante.
+            const u = Math.max(2, Math.round(C.PH / 8));
+            const pont = Math.round(r.y + C.PH * .52);
+            const eau = Math.round(r.y + C.PH * 1.3);
+            const centre = Math.round(r.x + C.PW * .53);
+            const temps = Math.floor(time / 140) % 2;
+            ctx.save();
+            if (effets.verite) {
+                // Lanterne de vérité fixée au pont, distincte de la balle mobile.
+                const x = r.x + C.PW * .62, y = pont - u * 6;
+                ctx.globalAlpha = .25;
+                dot(ctx, '#ffe078', x - u * 3, y - u, u * 7, u * 7);
+                ctx.globalAlpha = 1;
+                dot(ctx, '#63472f', x - u, y, u * 3, u * 5);
+                dot(ctx, '#fff2ad', x, y + u, u, u * 3);
+                dot(ctx, '#f6b74a', x, y + u * (temps ? 1 : 2), u, u);
+            }
+            if (effets.turbo) {
+                for (let i = 0; i < 3; i++) {
+                    const longueur = u * (7 - i * 2 + temps);
+                    dot(ctx, i === 1 ? '#ffe58b' : '#77dbae', r.x - longueur, eau - u * (3 - i), longueur, u);
+                }
+            }
+            if (effets.etoiles) {
+                // Deux petits canons de pont, allumés tant que le tir est disponible.
+                for (const x of [r.x + C.PW * .3, r.x + C.PW * .72]) {
+                    dot(ctx, '#263c61', x - u, pont - u * 4, u * 3, u * 5);
+                    dot(ctx, '#d7b6ec', x, pont - u * 4, u, u * 3);
+                    dot(ctx, temps ? '#ffe58b' : '#fff2d0', x, pont - u * 6, u, u);
+                }
+            }
+            if (effets.perce) {
+                // Fanion éclair au mât, sans recolorer les voiles blanches.
+                const y = r.y - C.PH * 2.8;
+                dot(ctx, '#ef9254', centre, y, u * 5, u * 4);
+                dot(ctx, '#fff0b1', centre + u * 2, y, u, u * 2);
+                dot(ctx, '#fff0b1', centre + u, y + u * 2, u, u * 2);
+            }
+            for (let i = 0; i < Math.min(2, effets.balles || 0); i++) {
+                const x = centre + (i ? 1 : -1) * u * 5;
+                dot(ctx, '#244d67', x - u, pont - u * 3, u * 3, u * 3);
+                dot(ctx, '#8de4da', x, pont - u * 2, u, u);
+            }
+            if (effets.collecte) {
+                for (let i = 0; i < 3; i++) {
+                    const x = centre + (i - 1) * C.PW * .3;
+                    const y = pont - C.PH * (1 + temps * .3) - (i % 2) * u * 3;
+                    dot(ctx, effets.couleur, x - u, y, u * 3, u);
+                    dot(ctx, '#fff5cf', x, y - u, u, u * 3);
+                }
+            }
+            ctx.restore();
+        },
         boat(ctx, r, C, secret, time = Date.now()) {
             const spriteWidth = 80, spriteHeight = 68; // Débord du beaupré et coque jusqu’à l’eau.
             const sprite = surface(`boat:${secret}`, spriteWidth, spriteHeight, (g) => {
@@ -235,11 +330,9 @@
                         return y < 59 ? '#c05950' : y < 63 ? '#a74845' : '#78353d';
                     });
             });
-            const height = C.PH * 5.65;
             const width = C.PW * spriteWidth / 64;
-            const waterline = r.y + C.PH + C.PH * .3;
-            const drawHeight = height * spriteHeight / 64;
-            blit(ctx, sprite, r.x, waterline - drawHeight, width, drawHeight);
+            const {top, height: drawHeight, waterline} = window.PixelArt.boatBounds(r, C);
+            blit(ctx, sprite, r.x, top, width, drawHeight);
             for (let i = 0; i < 3; i++) {
                 const shift = Math.floor(Math.sin(time / 240 + i) * 3) * 2;
                 dot(ctx, ['#c3e3cd','#86b8b3','#65999e'][i], r.x - 5 + shift - i * 3, waterline - 1 + i * 5, C.PW + 10 + i * 6, 2);

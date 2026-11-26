@@ -23,6 +23,52 @@
         }
         ctx.restore();
     }
+    const flagCache = new Map();
+    function flag(ctx, code, centerX, centerY, width = 28) {
+        if (!flagCache.has(code)) {
+            const canvas = document.createElement('canvas'); canvas.width = 24; canvas.height = 16;
+            const g = canvas.getContext('2d');
+            const paint = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+            const horizontal = colors => colors.forEach((c, i) => paint(c, 0, Math.floor(i * 16 / colors.length), 24, Math.ceil(16 / colors.length)));
+            const vertical = colors => colors.forEach((c, i) => paint(c, i * 8, 0, 8, 16));
+            const star = (x, y, c) => { paint(c, x, y - 1, 1, 3); paint(c, x - 1, y, 3, 1); };
+            switch (code) {
+                case 'fr': vertical(['#254a9b','#ffffff','#e44149']); break;
+                case 'it': vertical(['#279861','#ffffff','#e44149']); break;
+                case 'de': horizontal(['#24252c','#d63e44','#f3cc55']); break;
+                case 'ru': horizontal(['#ffffff','#3864b7','#d94148']); break;
+                case 'uk': horizontal(['#3981d3','#f5d54f']); break;
+                case 'es': horizontal(['#bd3442','#f2c64f','#bd3442']); paint('#bb4241',6,7,2,4); break;
+                case 'pt': paint('#289359',0,0,9,16);paint('#d94343',9,0,15,16);paint('#f3cf63',7,5,5,6);paint('#e9e8d8',9,7,2,3);break;
+                case 'jp': paint('#ffffff',0,0,24,16);paint('#d34354',9,4,6,8);paint('#d34354',8,6,8,4);break;
+                case 'zh': paint('#d63e43',0,0,24,16);star(5,5,'#ffe078');for(const [x,y] of [[9,2],[11,5],[11,8],[9,10]])paint('#ffe078',x,y,1,1);break;
+                case 'en':
+                    paint('#293e84',0,0,24,16);
+                    for(let x=0;x<24;x++){const y=Math.round(x*15/23);paint('#ffffff',x,y-1,1,3);paint('#ffffff',x,14-y,1,3);}
+                    paint('#ffffff',9,0,6,16);paint('#ffffff',0,5,24,6);paint('#d8404c',11,0,2,16);paint('#d8404c',0,7,24,2);break;
+                case 'ko':
+                    paint('#ffffff',0,0,24,16);paint('#d95761',9,5,6,3);paint('#416aaf',9,8,6,3);
+                    for(const [x,y] of [[3,3],[18,3],[3,11],[18,11]]){paint('#293543',x,y,3,1);paint('#293543',x,y+2,3,1);}break;
+                case 'ar': paint('#258658',0,0,24,16);paint('#ffffff',5,6,14,2);paint('#ffffff',7,10,12,1);paint('#258658',8,6,1,1);paint('#258658',14,7,1,1);break;
+                case 'he':
+                    paint('#ffffff',0,0,24,16);paint('#4480bd',0,2,24,2);paint('#4480bd',0,12,24,2);
+                    for(const [x,y] of [[11,5],[10,6],[12,6],[9,7],[13,7],[9,8],[13,8],[10,9],[12,9],[11,10]])paint('#4480bd',x,y,1,1);break;
+                case 'lg':
+                    paint('#469fd6',0,0,24,16);
+                    for(let x=0;x<24;x++){const y=15-Math.round(x*15/23);paint('#f5cf55',x,y-3,1,7);paint('#d84347',x,y-1,1,3);}star(4,3,'#f5cf55');break;
+                case 'rc':
+                    paint('#4389cc',0,0,24,16);paint('#f3d263',0,0,24,1);
+                    for(let y=5;y<16;y++){const half=Math.floor((y-4)*1.1);paint('#df4e45',12-half,y,half*2+1,1);}
+                    for(const x of [4,8,12,16,20])paint('#f3d263',x,2,1,2);break;
+                default: horizontal(['#5997b0','#d7ece8','#5997b0']);
+            }
+            flagCache.set(code, canvas);
+        }
+        ctx.save(); ctx.imageSmoothingEnabled = false;
+        const h = Math.round(width * 2 / 3), x = Math.round(centerX - width / 2), y = Math.round(centerY - h / 2);
+        ctx.fillStyle = '#344d55'; ctx.fillRect(x-1,y-1,width+2,h+2);
+        ctx.drawImage(flagCache.get(code), x, y, width, h); ctx.restore();
+    }
     function paper(ctx, x, y, width, height) {
         const w = Math.ceil(width), h = Math.ceil(height), key = `${w}:${h}`;
         if (!sheets.has(key)) {
@@ -66,7 +112,7 @@
             resetButton = document.createElement('button');
             resetButton.type = 'button';
             resetButton.className = 'navigation-reset';
-            resetButton.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M6 8H3V3M3 8l4-4h9l5 5v8l-5 4H8l-4-4v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>';
+            resetButton.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M9 2h6v2H9zM5 5h14v2H5zM3 7h18v2H3zM5 10h2v10h10V10h2v12H5zM9 11h2v7H9zM13 11h2v7h-2z"/></svg>';
             document.body.appendChild(resetButton);
         }
         resetButton.onclick = onReset;
@@ -109,10 +155,14 @@
             exitFullscreenButton.dataset.state = state;
             exitFullscreenButton.setAttribute('aria-label', active ? 'Quitter le plein écran' : 'Passer en plein écran');
             exitFullscreenButton.setAttribute('aria-pressed', String(active));
+            // Une flèche par coin, orientée selon l'action disponible.
             const path = active
-                ? 'M8 2h3v9H2V8h6zm5 0h3v6h6v3h-9zM2 13h9v9H8v-6H2zm11 0h9v3h-6v6h-3z'
-                : 'M2 2h8v3H5v5H2zm12 0h8v8h-3V5h-5zM2 14h3v5h5v3H2zm17 0h3v8h-8v-3h5z';
-            exitFullscreenButton.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="' + path + '"/></svg>';
+                ? 'M4 2l5 5V4h2v7H4V9h3L2 4z'
+                : 'M2 2h7v2H6l5 5-2 2-5-5v3H2z';
+            const fleches = [0, 90, 180, 270].map(angle =>
+                '<path fill="currentColor" transform="rotate(' + angle + ' 12 12)" d="' + path + '"/>'
+            ).join('');
+            exitFullscreenButton.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true">' + fleches + '</svg>';
         }
         if (supported) {
             const rect = canvas.getBoundingClientRect();
@@ -122,5 +172,5 @@
             exitFullscreenButton.style.height = (44 * rect.height / C.H) + 'px';
         }
     }
-    window.NavigationMenu = { paper, icon, showReset, hideReset };
+    window.NavigationMenu = { paper, icon, flag, showReset, hideReset };
 })();
