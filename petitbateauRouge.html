@@ -3961,9 +3961,10 @@ if (!MODE_DEV) {
         }
 
         let pleinEcranEnCours = false;
-        async function demanderPleinEcranAutomatique() {
+        async function demanderPleinEcranAutomatique(event) {
+            if (event?.target?.closest?.('.navigation-exit-fullscreen')) return;
             const doc = document;
-            if (pleinEcranEnCours || doc.fullscreenElement || doc.webkitFullscreenElement) return;
+            if (window.pleinEcranAutoDesactive || pleinEcranEnCours || doc.fullscreenElement || doc.webkitFullscreenElement) return;
             const element = doc.documentElement;
             const demander = element.requestFullscreen || element.webkitRequestFullscreen;
             if (!demander) return;
@@ -3980,7 +3981,7 @@ if (!MODE_DEV) {
         document.addEventListener('pointerdown', demanderPleinEcranAutomatique, {capture: true, passive: true});
         document.addEventListener('click', demanderPleinEcranAutomatique, {capture: true, passive: true});
         document.addEventListener('keydown', event => {
-            if (event.key === 'Enter' || event.key === ' ') demanderPleinEcranAutomatique();
+            if (event.key === 'Enter' || event.key === ' ') demanderPleinEcranAutomatique(event);
         }, {capture: true});
 
 
@@ -11910,7 +11911,7 @@ if (!MODE_DEV) {
 
             // Intro : Texte au centre pendant l'animation du bateau
             if(narrationManager && narrationManager.currentPhase === 1) {
-                posY = C.H * 0.40; // 40% de la hauteur - centré pour l'intro
+                posY = C.H * 0.52; // Intro recentrée sous le bandeau.
             }
 
             // Phase 16 : Texte au milieu

@@ -54,9 +54,13 @@
         ctx.drawImage(sheets.get(key), x, y, width, height);
         ctx.restore();
     }
+    let exitFullscreenButton = null;
     let resetButton = null;
     let resetLayout = '';
-    function hideReset() { if (resetButton) resetButton.hidden = true; }
+    function hideReset() {
+        if (resetButton) resetButton.hidden = true;
+        if (exitFullscreenButton) exitFullscreenButton.hidden = true;
+    }
     function showReset(canvas, C, bounds, onReset, label) {
         if (!resetButton) {
             resetButton = document.createElement('button');
@@ -77,6 +81,46 @@
             resetLayout = key;
         }
         resetButton.hidden = false;
+        if (!exitFullscreenButton) {
+            exitFullscreenButton = document.createElement('button');
+            exitFullscreenButton.type = 'button';
+            exitFullscreenButton.className = 'navigation-reset navigation-exit-fullscreen';
+            exitFullscreenButton.onclick = async () => {
+                const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+                window.pleinEcranAutoDesactive = active;
+                try {
+                    if (active) {
+                        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                        if (exit) await exit.call(document);
+                    } else {
+                        const root = document.documentElement;
+                        const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+                        if (enter) await enter.call(root);
+                    }
+                } catch (_) {}
+            };
+            document.body.appendChild(exitFullscreenButton);
+        }
+        const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        const supported = Boolean(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+        exitFullscreenButton.hidden = !supported;
+        const state = active ? 'exit' : 'enter';
+        if (exitFullscreenButton.dataset.state !== state) {
+            exitFullscreenButton.dataset.state = state;
+            exitFullscreenButton.setAttribute('aria-label', active ? 'Quitter le plein écran' : 'Passer en plein écran');
+            exitFullscreenButton.setAttribute('aria-pressed', String(active));
+            const path = active
+                ? 'M8 2h3v9H2V8h6zm5 0h3v6h6v3h-9zM2 13h9v9H8v-6H2zm11 0h9v3h-6v6h-3z'
+                : 'M2 2h8v3H5v5H2zm12 0h8v8h-3V5h-5zM2 14h3v5h5v3H2zm17 0h3v8h-8v-3h5z';
+            exitFullscreenButton.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="' + path + '"/></svg>';
+        }
+        if (supported) {
+            const rect = canvas.getBoundingClientRect();
+            exitFullscreenButton.style.left = (rect.left + (bounds.x - 52) * rect.width / C.W) + 'px';
+            exitFullscreenButton.style.top = (rect.top + bounds.y * rect.height / C.H) + 'px';
+            exitFullscreenButton.style.width = (44 * rect.width / C.W) + 'px';
+            exitFullscreenButton.style.height = (44 * rect.height / C.H) + 'px';
+        }
     }
     window.NavigationMenu = { paper, icon, showReset, hideReset };
 })();
